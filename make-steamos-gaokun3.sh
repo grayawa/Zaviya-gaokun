@@ -197,10 +197,31 @@ ln -sfn /etc/systemd/system/patch-nvm-bdaddr.service \
   "$DEST/etc/systemd/system/multi-user.target.wants/patch-nvm-bdaddr.service"
 
 if [[ -n "$MESA_STACK" ]]; then
-  [[ -f "$MESA_STACK/usr/lib/libvulkan_freedreno.so" ]] ||
-    die "--mesa-stack should point to aarch64 Mesa DESTDIR with libvulkan_freedreno.so"
-  log "Installing supplied Gaokun3-compatible ARM64 Mesa stack"
-  rsync -a "$MESA_STACK/usr/" "$DEST/usr/"
+  # Accept either a single aarch64 DESTDIR or the top-level out/ from
+  # Zaviya scripts/build-mesa.sh (aarch64, x86_64 and i386 subdirectories).
+  NATIVE_MESA="$MESA_STACK"
+  if [[ -d "$MESA_STACK/aarch64/usr/lib" ]]; then
+    NATIVE_MESA="$MESA_STACK/aarch64"
+  fi
+  [[ -f "$NATIVE_MESA/usr/lib/libvulkan_freedreno.so" ]] ||
+    die "--mesa-stack lacks native aarch64 libvulkan_freedreno.so"
+  log "Installing supplied ARM64 Turnip/Zink Mesa stack"
+  rsync -a "$NATIVE_MESA/usr/" "$DEST/usr/"
+  for arch in x86_64 i386; do
+    libdir=lib
+    [[ "$arch" != i386 ]] || libdir=lib32
+    guest_from="$MESA_STACK/$arch/usr/$libdir"
+    guest_to="$DEST/usr/share/guestos/fex-mesa/usr/$libdir"
+    if [[ -d "$guest_from" ]]; then
+      mkdir -p "$guest_to"
+      rsync -a "$guest_from/" "$guest_to/"
+      [[ ! -d "$MESA_STACK/$arch/usr/share" ]] ||
+        rsync -a "$MESA_STACK/$arch/usr/share/" "$DEST/usr/share/guestos/fex-mesa/usr/share/"
+      log "Installed FEX $arch Mesa guest libraries"
+    else
+      log "WARNING: missing FEX $arch guest Mesa; Proton graphics remain unverified"
+    fi
+  done
 else
   log "WARNING: no A690 Mesa override; stock Zaviya userspace may not accelerate Adreno 690"
 fi
@@ -221,6 +242,10 @@ if [[ -z "$loader" ]]; then
 fi
 [[ -n "$loader" && -s "$loader" ]] ||
   die "Missing ARM64 systemd-bootaa64.efi; pass --efi-loader /path/to/systemd-bootaa64.efi"
+if command -v file >/dev/null; then
+  file -b "$loader" | grep -Eiq 'PE32[+].*(Aarch64|ARM64)' ||
+    die "EFI loader is not an ARM64 PE/COFF EFI application: $loader"
+fi
 install -m0644 "$loader" "$ESP/EFI/BOOT/BOOTAA64.EFI"
 install -m0644 "$loader" "$ESP/EFI/systemd/systemd-bootaa64.efi"
 install -m0644 "$KERNEL_OUT/boot/Image" "$ESP/gaokun3/Image"
