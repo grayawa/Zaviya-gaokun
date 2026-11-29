@@ -10,7 +10,13 @@ log() { echo "[gaokun3-rootfs] $*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 [[ -f "$R/usr/bin/bash" ]] || die "not a Steam Frame rootfs: $R"
 [[ -s "$K/boot/Image" && -s "$K/dtbs/qcom/sc8280xp-huawei-gaokun3.dtb" ]] || die "missing Gaokun3 Image/DTB"
-KREL="$(basename "$K")"
+KREL="$(cat "$K/kernel-release.txt" 2>/dev/null || true)"
+if [[ -z "$KREL" ]]; then
+    # Older CI artifacts may dereference the 'current' symlink into a folder.
+    mod_dirs=("$K"/modules/*)
+    [[ "${#mod_dirs[@]}" == 1 && -d "${mod_dirs[0]}" ]] || die 'cannot determine kernel release'
+    KREL="$(basename "${mod_dirs[0]}")"
+fi
 [[ -d "$K/modules/$KREL" ]] || die "missing modules/$KREL"
 mkdir -p "$R/usr/lib/modules" "$R/usr/lib/firmware" "$R/etc/systemd/system" "$R/etc/systemd/user" "$R/usr/lib/environment.d"
 rsync -a "$K/modules/$KREL/" "$R/usr/lib/modules/$KREL/"
