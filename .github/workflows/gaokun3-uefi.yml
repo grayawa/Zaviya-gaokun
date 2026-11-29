@@ -1,0 +1,40 @@
+name: Gaokun3 UEFI port checks
+
+on:
+  push:
+    branches: [gaokun3-uefi-port]
+    paths:
+      - 'external-and-mods/kernel-gaokun3/**'
+      - 'make-steamos-gaokun3.sh'
+      - 'docs/gaokun3.md'
+      - '.github/workflows/gaokun3-uefi.yml'
+  pull_request:
+    paths:
+      - 'external-and-mods/kernel-gaokun3/**'
+      - 'make-steamos-gaokun3.sh'
+      - 'docs/gaokun3.md'
+      - '.github/workflows/gaokun3-uefi.yml'
+  workflow_dispatch:
+
+jobs:
+  static-checks:
+    name: Gaokun3 scripts and wiring
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax check
+        run: |
+          bash -n external-and-mods/kernel-gaokun3/build.sh
+          bash -n make-steamos-gaokun3.sh
+          bash make-steamos-gaokun3.sh --help
+      - name: ShellCheck
+        run: |
+          shellcheck -S error external-and-mods/kernel-gaokun3/build.sh make-steamos-gaokun3.sh
+      - name: Verify source pin and UEFI output paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq '5b35961926519b845cb919c94e275679d7e42f69' external-and-mods/kernel-gaokun3/build.sh
+          grep -Fq 'BOOTAA64.EFI' make-steamos-gaokun3.sh
+          grep -Fq 'devicetree /gaokun3/gaokun3.dtb' make-steamos-gaokun3.sh
+          ! grep -Eq 'fastboot flash|dd if=.*of=/dev' make-steamos-gaokun3.sh
