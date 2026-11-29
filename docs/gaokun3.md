@@ -89,6 +89,49 @@ existing output path and paths under `/dev`; it never automatically calls
 `dd` or writes firmware variables. You must choose the target USB drive
 separately after examining `lsblk`.
 
+**Like AOSC, compression is now enabled by default.** Each successful image
+build produces the complete `zaviya-gaokun3-uefi.img.zst` and `SHA256SUMS`
+next to the raw `.img`. The complete disk is compressed, not just its rootfs.
+Use `--remove-raw` to delete the `.img` **after** the `.zst` passes a zstd
+integrity check; `--no-compress` is available when only the raw file is wanted.
+`ZSTD_LEVEL=19` is the default, matching AOSC packaging.
+
+```bash
+sudo bash make-steamos-gaokun3.sh \
+  --rootfs-dir /work/rootfs \
+  --kernel-out ./gaokun3-work/kernel-output \
+  --aosc-assets ../gaokun-aosc-build \
+  --output ./zaviya-gaokun3-uefi.img --remove-raw
+
+sha256sum -c SHA256SUMS
+zstd -d zaviya-gaokun3-uefi.img.zst -o zaviya-gaokun3-uefi.img
+```
+
+For CI packaging tests without a kernel or rootfs, the reusable helper
+`scripts/package-gaokun3-image.sh` takes any regular `.img` and verifies
+and hashes its `.img.zst` output. It is covered by a small GitHub Actions
+round-trip test.
+
+## One-click GitHub Actions img.zst build
+
+From the fork's **Actions** tab, select
+**Build Gaokun3 UEFI img.zst (experimental)** and run it on the
+`gaokun3-uefi-port` branch. It performs a pinned Gaokun3 kernel build,
+fetches the official Steam Frame ARM64 rootfs using Zaviya's casync extractor,
+stages AOSC Gaokun3 firmware, creates the GPT image and compresses it.
+
+- The artifact `gaokun3-uefi-img-zst` contains the **complete `.img.zst`**,
+  with no extra ZIP wrapping (when supported by the Actions artifact action).
+- The separate `gaokun3-uefi-metadata` artifact contains `SHA256SUMS`.
+- An optional `publish_release` switch publishes an **experimental prerelease**.
+  GitHub Release assets over 2 GiB are split into `.part-000` etc.; reassemble
+  them with `cat` before verifying the complete `.img.zst`.
+
+**Important:** This Actions target uses the *official Steam Frame rootfs* as
+its initial base; it is **not yet a complete Zaviya Game Mode distribution**.
+The physical boot, A690 graphics, Steam/FEX/Proton and VRChat remain untested.
+Large image builds also depend on the ARM64 runner having enough free disk space.
+
 The default GPT layout has an ESP (FAT32, 1 GiB), ext4 root (16 GiB), and
 ext4 home (4 GiB). Increase sizes with `--root-mib` and `--home-mib`.
 No automatic expansion is currently implemented.
@@ -153,7 +196,7 @@ image to any untrusted network.
 | Source integration | Committed |
 | Shell syntax and static CI | Configured |
 | Full 7.2.15 kernel compile | Not completed by this branch |
-| GPT/UEFI image creation | Implemented, not yet exercised end-to-end |
+| GPT/UEFI image creation and .img.zst compression | Implemented; package smoke test in CI |
 | Physical USB boot | Not tested |
 | Adreno 690 Vulkan / Gamescope / VRChat | Not tested |
 
