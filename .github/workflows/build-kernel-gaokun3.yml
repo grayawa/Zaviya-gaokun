@@ -1,0 +1,63 @@
+name: Build Gaokun3 Zaviya kernel (experimental)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "external-and-mods/kernel-gaokun3/**"
+      - "scripts/apply-gaokun3-rootfs.sh"
+      - "scripts/make-gaokun3-efi-image.sh"
+      - "make-steamos-gaokun3.sh"
+      - ".github/workflows/build-kernel-gaokun3.yml"
+  push:
+    branches: [gaokun3-port]
+    paths:
+      - "external-and-mods/kernel-gaokun3/**"
+      - "scripts/apply-gaokun3-rootfs.sh"
+      - "scripts/make-gaokun3-efi-image.sh"
+      - "make-steamos-gaokun3.sh"
+      - ".github/workflows/build-kernel-gaokun3.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make gcc git bc bison flex libssl-dev libelf-dev             dwarves rsync kmod cpio xz-utils python3
+      - name: Syntax check of all Gaokun3 scripts
+        run: |
+          bash -n external-and-mods/kernel-gaokun3/build.sh
+          bash -n scripts/apply-gaokun3-rootfs.sh
+          bash -n scripts/make-gaokun3-efi-image.sh
+          bash -n make-steamos-gaokun3.sh
+      - name: Fetch Gaokun3 firmware (for staging)
+        uses: actions/checkout@v4
+        with:
+          repository: grayawa/gaokun-aosc-build
+          ref: aosc-desktop
+          path: gaokun-firmware-input
+          sparse-checkout: firmware
+      - name: Build kernel and DTB
+        env:
+          GAOKUN3_WORK: ${{ github.workspace }}/gaokun3-work
+          GAOKUN_FIRMWARE_DIR: ${{ github.workspace }}/gaokun-firmware-input/firmware
+        run: |
+          bash external-and-mods/kernel-gaokun3/build.sh
+          test -s gaokun3-work/output/current/boot/Image
+          test -s gaokun3-work/output/current/dtbs/qcom/sc8280xp-huawei-gaokun3.dtb
+      - name: Pack kernel staging
+        run: |
+          cd gaokun3-work/output
+          tar --dereference -czf "${{ github.workspace }}/zaviya-gaokun3-kernel.tar.gz" current
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gaokun3-kernel-uefi
+          path: zaviya-gaokun3-kernel.tar.gz
+          retention-days: 7
