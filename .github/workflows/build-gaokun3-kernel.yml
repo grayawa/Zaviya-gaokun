@@ -1,0 +1,44 @@
+name: Build Gaokun3 EFI-stub kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gaokun3-uefi-port]
+    paths:
+      - 'external-and-mods/kernel-gaokun3/**'
+      - '.github/workflows/build-gaokun3-kernel.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  gaokun3:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM64 kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git gcc make bc bison flex libssl-dev \
+            libelf-dev dwarves rsync kmod cpio xz-utils python3
+      - name: Build the pinned Gaokun3 kernel and DTB
+        env:
+          GAOKUN3_WORK: ${{ github.workspace }}/gaokun3-work
+          JOBS: '4'
+        run: |
+          bash external-and-mods/kernel-gaokun3/build.sh
+          KREL="$(cat gaokun3-work/kernel-output/kernel-release)"
+          test -s gaokun3-work/kernel-output/boot/Image
+          test -s gaokun3-work/kernel-output/dtbs/sc8280xp-huawei-gaokun3.dtb
+          test -s "gaokun3-work/kernel-output/config-$KREL"
+          test -d "gaokun3-work/kernel-output/modules/$KREL"
+          echo "KERNEL_RELEASE=$KREL" >> "$GITHUB_ENV"
+      - name: Package Gaokun3 kernel staging
+        run: |
+          tar -C gaokun3-work -czf "gaokun3-kernel-$KERNEL_RELEASE.tar.gz" kernel-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gaokun3-uefi-kernel
+          path: gaokun3-kernel-*.tar.gz
+          retention-days: 7
