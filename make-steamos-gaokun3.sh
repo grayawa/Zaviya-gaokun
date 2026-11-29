@@ -19,6 +19,7 @@ Environment:
   STEAMOS_ROOTFS           Pre-extracted official Steam Frame ARM64 rootfs
   GAOKUN3_KERNEL_OUT       Staged Gaokun3 kernel directory (default: auto-build)
   GAOKUN_FIRMWARE_DIR      Gaokun3 firmware directory (default: sparse-checkout)
+  GAOKUN_ASSETS_DIR        Existing AOSC Gaokun3 device tools (auto-provided)
   MESA_STACK              Zaviya scripts/build-mesa.sh output, e.g. /work/mesa/out
   GAMESCOPE_BUILD          Optional Zaviya patched gamescope build dir
   SYSTEMD_BOOT_AA64_EFI    Optional ARM64 EFI binary if absent from Frame rootfs
@@ -105,12 +106,16 @@ if [[ -z "${GAOKUN_FIRMWARE_DIR:-}" ]]; then
     if [[ ! -d "$FW_SRC/.git" ]]; then
         git clone --depth=1 --filter=blob:none --sparse --branch aosc-desktop \
           https://github.com/grayawa/gaokun-aosc-build.git "$FW_SRC"
-        git -C "$FW_SRC" sparse-checkout set firmware
+        git -C "$FW_SRC" sparse-checkout set firmware tools
     fi
     GAOKUN_FIRMWARE_DIR="$FW_SRC/firmware"
 fi
 [[ -d "$GAOKUN_FIRMWARE_DIR/qcom/sc8280xp" ]] || die 'Gaokun3 device firmware missing'
 export GAOKUN_FIRMWARE_DIR
+if [[ -z "${GAOKUN_ASSETS_DIR:-}" && -d "$FW_SRC/tools" ]]; then
+    GAOKUN_ASSETS_DIR="$FW_SRC/tools"
+fi
+export GAOKUN_ASSETS_DIR
 
 if [[ -z "${MESA_STACK:-}" ]]; then
     log 'WARNING: no Mesa build given; official Frame A750 Mesa is NOT suitable for Adreno 690'
