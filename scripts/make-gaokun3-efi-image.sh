@@ -19,7 +19,12 @@ for v in ESP_MIB ROOT_MIB HOME_MIB; do
     [[ "${!v}" =~ ^[1-9][0-9]*$ ]] || { echo "$v must be positive integer MiB" >&2; exit 2; }
 done
 K="$(readlink -f "$GAOKUN3_KERNEL_OUT")"
-KREL="$(basename "$K")"
+KREL="$(cat "$K/kernel-release.txt" 2>/dev/null || true)"
+if [[ -z "$KREL" ]]; then
+    mod_dirs=("$K"/modules/*)
+    [[ "${#mod_dirs[@]}" == 1 && -d "${mod_dirs[0]}" ]] || { echo 'cannot determine kernel release' >&2; exit 1; }
+    KREL="$(basename "${mod_dirs[0]}")"
+fi
 [[ -s "$K/boot/Image" && -s "$K/dtbs/qcom/sc8280xp-huawei-gaokun3.dtb" ]] || { echo 'kernel staging incomplete' >&2; exit 1; }
 [[ -x "$STEAMOS_ROOTFS/usr/bin/bash" ]] || { echo 'not a valid Steam Frame rootfs' >&2; exit 1; }
 MNT="${GAOKUN3_MOUNT:-$(dirname "$GAOKUN3_IMAGE")/.gaokun3-image-mount}"
