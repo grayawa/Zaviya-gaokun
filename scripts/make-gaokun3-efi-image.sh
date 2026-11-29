@@ -72,7 +72,7 @@ rsync -aHAX --numeric-ids --exclude='/boot/***' --exclude='/home/***' \
     --exclude='/run/***' --exclude='/tmp/***' \
     "$STEAMOS_ROOTFS/" "$MNT/"
 [[ ! -d "$STEAMOS_ROOTFS/home" ]] || rsync -aHAX --numeric-ids "$STEAMOS_ROOTFS/home/" "$MNT/home/"
-GAOKUN_FIRMWARE_DIR="${GAOKUN_FIRMWARE_DIR:-}" GAMESCOPE_BUILD="${GAMESCOPE_BUILD:-}" \
+GAOKUN_FIRMWARE_DIR="${GAOKUN_FIRMWARE_DIR:-}" GAOKUN_ASSETS_DIR="${GAOKUN_ASSETS_DIR:-}" GAMESCOPE_BUILD="${GAMESCOPE_BUILD:-}" \
     bash "$ROOT/scripts/apply-gaokun3-rootfs.sh" "$MNT" "$K" "${MESA_STACK:-}"
 
 # ARM64 systemd-boot from the ARM64 rootfs. A host-side x86 bootctl would
