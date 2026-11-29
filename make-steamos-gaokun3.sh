@@ -300,30 +300,20 @@ rm -f "$DEST/etc/machine-id"
 printf 'uninitialized\n' >"$DEST/etc/machine-id"
 rm -f "$DEST/etc/ssh/ssh_host_"*"_key"*
 sync
-# Image must be unmounted before zstd reads it. Do not compress a live ext4 fs.
+# Image must be unmounted and loop device detached before zstd reads it.
 cleanup
+for m in "$TMP/dst/efi" "$TMP/dst/home" "$TMP/dst/root"; do
+  mountpoint -q "$m" && die "Image filesystem still mounted: $m"
+done
+if losetup -j "$IMAGE" | grep -q .; then
+  die "Image loop device still attached after cleanup: $IMAGE"
+fi
 trap - EXIT
 log "Raw GPT/UEFI USB image ready: $IMAGE"
 if [[ "$COMPRESS" == 1 ]]; then
-  zst="$IMAGE.zst"
-  threads="${ZSTD_THREADS:-0}"
-  [[ "$threads" =~ ^[0-9]+$ ]] || die "ZSTD_THREADS must be a nonnegative integer"
-  log "Compressing complete raw disk image to $zst (zstd -$ZSTD_LEVEL)"
-  # Atomic output: a failed or interrupted compression never leaves a
-  # partial file with the final downloadable name.
-  trap 'rm -f "$zst.part"' EXIT
-  zstd -q "-$ZSTD_LEVEL" "-T$threads" -- "$IMAGE" -o "$zst.part"
-  zstd -q -t "$zst.part" || die "Compressed image verification failed"
-  mv -n "$zst.part" "$zst"
-  trap - EXIT
-  sums="$(dirname "$zst")/SHA256SUMS"
-  ( cd "$(dirname "$zst")" && sha256sum "$(basename "$zst")" >"$sums" )
-  log "Compressed flashable image: $zst"
-  log "Checksum: $sums"
-  if [[ "$REMOVE_RAW" == 1 ]]; then
-    rm -f -- "$IMAGE"
-    log "Removed uncompressed image after successful verification"
-  fi
+  args=()
+  [[ "$REMOVE_RAW" == 0 ]] || args+=(--remove-raw)
+  bash "$ROOT/scripts/package-gaokun3-image.sh" "$IMAGE" "${args[@]}"
 fi
 log "Default boots safe console; choose experimental desktop in the EFI menu"
 log "DO NOT flash this image onto the internal NVMe without backing it up"
