@@ -112,7 +112,7 @@ if [[ -z "${GAOKUN_FIRMWARE_DIR:-}" ]]; then
 fi
 [[ -d "$GAOKUN_FIRMWARE_DIR/qcom/sc8280xp" ]] || die 'Gaokun3 device firmware missing'
 export GAOKUN_FIRMWARE_DIR
-if [[ -z "${GAOKUN_ASSETS_DIR:-}" && -d "$FW_SRC/tools" ]]; then
+if [[ -z "${GAOKUN_ASSETS_DIR:-}" && -n "${FW_SRC:-}" && -d "$FW_SRC/tools" ]]; then
     GAOKUN_ASSETS_DIR="$FW_SRC/tools"
 fi
 export GAOKUN_ASSETS_DIR
