@@ -63,7 +63,8 @@ done < <(cat "$common" "$specific")
 "$sc" --file "$BUILD/.config" --disable LOCALVERSION_AUTO
 make -C "$SOURCE" O="$BUILD" olddefconfig
 
-for option in EFI EFI_STUB OVERLAY_FS FTRACE KPROBES ANDROID_BINDER_IPC; do
+# No initramfs in the first UEFI image: NVMe and ext4 must be built-in.
+for option in EFI EFI_STUB OVERLAY_FS FTRACE KPROBES ANDROID_BINDER_IPC BLK_DEV_NVME EXT4_FS; do
   grep -qx "CONFIG_$option=y" "$BUILD/.config" ||
     die "Missing CONFIG_$option=y after olddefconfig"
 done
