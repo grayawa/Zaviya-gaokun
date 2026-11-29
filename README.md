@@ -88,6 +88,14 @@ Tablet builds are shared on [Discord](https://discord.gg/e2Cn85uQh9). See the
 - [Discord](https://discord.gg/e2Cn85uQh9) for installation help
 - [GitHub issues](https://github.com/hashtagbasit/Zaviya/issues) for bug reports. Attach the file from **Record logs** in Zaviya Control.
 
+## Experimental Huawei MateBook E Go (Gaokun3)
+
+The Gaokun3/SC8280XP port is under development on the `gaokun3-port`
+branch. Unlike the handheld images it uses the stock Huawei **UEFI**
+firmware, a pinned Gaokun3 Linux kernel, and a GPT USB disk image.
+**This is not yet a tested or installable release.** See
+[the Gaokun3 build and safety guide](docs/gaokun3.md).
+
 ## Development
 
 Images are built from this repository on an ARM64 Linux host; see
