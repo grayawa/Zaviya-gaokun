@@ -5,11 +5,17 @@ on:
   pull_request:
     paths:
       - "external-and-mods/kernel-gaokun3/**"
+      - "scripts/apply-gaokun3-rootfs.sh"
+      - "scripts/make-gaokun3-efi-image.sh"
+      - "make-steamos-gaokun3.sh"
       - ".github/workflows/build-kernel-gaokun3.yml"
   push:
     branches: [gaokun3-port]
     paths:
       - "external-and-mods/kernel-gaokun3/**"
+      - "scripts/apply-gaokun3-rootfs.sh"
+      - "scripts/make-gaokun3-efi-image.sh"
+      - "make-steamos-gaokun3.sh"
       - ".github/workflows/build-kernel-gaokun3.yml"
 
 permissions:
@@ -25,8 +31,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y make gcc git bc bison flex libssl-dev libelf-dev             dwarves rsync kmod cpio xz-utils python3
-      - name: Syntax check
-        run: bash -n external-and-mods/kernel-gaokun3/build.sh
+      - name: Syntax check of all Gaokun3 scripts
+        run: |
+          bash -n external-and-mods/kernel-gaokun3/build.sh
+          bash -n scripts/apply-gaokun3-rootfs.sh
+          bash -n scripts/make-gaokun3-efi-image.sh
+          bash -n make-steamos-gaokun3.sh
       - name: Fetch Gaokun3 firmware (for staging)
         uses: actions/checkout@v4
         with:
