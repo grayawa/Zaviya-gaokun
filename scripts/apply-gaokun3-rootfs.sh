@@ -36,6 +36,25 @@ merge_fw() {
 merge_fw "$K/firmware"
 merge_fw "${GAOKUN_FIRMWARE_DIR:-}"
 
+# Reuse the device's already-established module loading and KDE rotation
+# from gaokun-aosc-build, not any of Zaviya's SM8550 power/input hacks.
+if [[ -d "${GAOKUN_ASSETS_DIR:-}/image-assets/etc/modules-load.d" ]]; then
+    mkdir -p "$R/etc/modules-load.d" "$R/etc/modprobe.d" "$R/etc/xdg/autostart"
+    for name in display wifi audio; do
+        src="$GAOKUN_ASSETS_DIR/image-assets/etc/modules-load.d/$name.conf"
+        [[ ! -f "$src" ]] || install -m0644 "$src" "$R/etc/modules-load.d/gaokun3-$name.conf"
+    done
+    src="$GAOKUN_ASSETS_DIR/image-assets/etc/modprobe.d/audio-deps.conf"
+    [[ ! -f "$src" ]] || install -m0644 "$src" "$R/etc/modprobe.d/gaokun3-audio-deps.conf"
+    if [[ -f "$GAOKUN_ASSETS_DIR/kscreen/gaokun-display-setup" ]]; then
+        install -D -m0755 "$GAOKUN_ASSETS_DIR/kscreen/gaokun-display-setup" "$R/usr/local/bin/gaokun-display-setup"
+        install -D -m0644 "$GAOKUN_ASSETS_DIR/kscreen/gaokun-display-setup.desktop" "$R/etc/xdg/autostart/gaokun-display-setup.desktop"
+    fi
+    # AOSC's downstream UCM forces an uncalibrated high speaker gain (29).
+    # Deliberately do not import it into a gaming image by default.
+    log 'installed Gaokun3 module rules and KDE display rotation; audio UCM needs separate validation'
+fi
+
 if [[ -n "$MESA" ]]; then
     [[ -f "$MESA/aarch64/usr/lib/libvulkan_freedreno.so" ]] || die "MESA_OUT needs aarch64 Turnip (Adreno 690)"
     log "installing Turnip + zink Mesa from $MESA"
