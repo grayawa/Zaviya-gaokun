@@ -6,12 +6,16 @@ on:
     paths:
       - 'external-and-mods/kernel-gaokun3/**'
       - 'make-steamos-gaokun3.sh'
+      - 'scripts/package-gaokun3-image.sh'
+      - 'scripts/fetch-gaokun3-frame-rootfs.sh'
       - 'docs/gaokun3.md'
       - '.github/workflows/gaokun3-uefi.yml'
   pull_request:
     paths:
       - 'external-and-mods/kernel-gaokun3/**'
       - 'make-steamos-gaokun3.sh'
+      - 'scripts/package-gaokun3-image.sh'
+      - 'scripts/fetch-gaokun3-frame-rootfs.sh'
       - 'docs/gaokun3.md'
       - '.github/workflows/gaokun3-uefi.yml'
   workflow_dispatch:
@@ -26,10 +30,27 @@ jobs:
         run: |
           bash -n external-and-mods/kernel-gaokun3/build.sh
           bash -n make-steamos-gaokun3.sh
+          bash -n scripts/package-gaokun3-image.sh
+          bash -n scripts/fetch-gaokun3-frame-rootfs.sh
           bash make-steamos-gaokun3.sh --help
       - name: ShellCheck
         run: |
-          shellcheck -S error external-and-mods/kernel-gaokun3/build.sh make-steamos-gaokun3.sh
+          shellcheck -S error external-and-mods/kernel-gaokun3/build.sh make-steamos-gaokun3.sh scripts/package-gaokun3-image.sh scripts/fetch-gaokun3-frame-rootfs.sh
+      - name: Test direct img.zst packaging and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y zstd
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          dd if=/dev/urandom of="$work/test.img" bs=4096 count=2 status=none
+          truncate -s 8M "$work/test.img"
+          ZSTD_LEVEL=3 bash scripts/package-gaokun3-image.sh "$work/test.img" --remove-raw
+          test ! -e "$work/test.img"
+          test -s "$work/test.img.zst"
+          (cd "$work" && sha256sum -c SHA256SUMS)
+          test "$(zstd -dc "$work/test.img.zst" | wc -c)" -eq 8388608
       - name: Verify source pin and UEFI output paths
         shell: bash
         run: |
