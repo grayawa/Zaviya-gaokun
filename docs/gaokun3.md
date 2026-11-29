@@ -1,79 +1,70 @@
-# Huawei MateBook E Go Performance / Gaokun3 (SC8280XP)
+# Zaviya for Huawei MateBook E Go Performance (Gaokun3)
 
-Status: **experimental development port; not verified on physical hardware**.
+**Experimental source port — not yet confirmed bootable on physical hardware.**
+This target reuses the Zaviya ARM64 userspace with the maintained Gaokun3
+SC8280XP kernel, and boots through the MateBook's native **UEFI** instead of
+OpenABL. Do not flash to the internal NVMe.
 
-This target reuses the shared Zaviya SteamOS-for-ARM userspace and **our own
-Gaokun3 board kernel**, but uses the MateBook's stock **UEFI** boot path, **not**
-ROCKNIX/OpenABL, Qualcomm Android boot images, or fastboot.
-
-The first milestone is a **removable USB disk** with a conservative console
-boot option. This is **not yet a game-ready release**. The Steam Frame / SM8650
-GPU userspace cannot be assumed to work on the Adreno 690.
-
-## Sources and pins
+## Inputs
 
 | Component | Source |
 | --- | --- |
 | Kernel | [grayawa/gaokun3-kernel-radxa-remix](https://github.com/grayawa/gaokun3-kernel-radxa-remix/tree/7.2.15-bore) |
-| Kernel branch | `7.2.15-bore |
-| Pinned commit | `5b35961926519b845cb919c94e275679d7e42f69 |
-| Hardware assets | [grayawa/gaokun-aosc-build](https://github.com/grayawa/gaokun-aosc-build/tree/aosc-desktop), branch `aosc-desktop |
-| Board DTB | `sc8280xp-huawei-gaokun3.dtb |
-| Rootfs | Existing Zaviya ARM64 rootfs / uncompressed Zaviya .img (p2 root, p3 home) |
+| Commit (pinned) | `5b35961926519b845cb919c94e275679d7e42f69` |
+| Device files / firmware | [grayawa/gaokun-aosc-build, aosc-desktop](https://github.com/grayawa/gaokun-aosc-build/tree/aosc-desktop) |
+| Kernel DTB | `sc8280xp-huawei-gaokun3.dtb` |
+| Userspace | A prebuilt, uncompressed Zaviya ARM64 image, or an existing extracted Zaviya ARM64 rootfs |
 
-The gaokun3 kernel is a downstream kernel with the MateBook-specific EC,
-battery, touch/display, Qualcomm GPU, NVMe, Wi-Fi and audio drivers. No
-unrelated SM8550 kernel or device tree is substituted.
+The Gaokun3 kernel is built using `gaokun3_defconfig` plus Zaviya's shared
+`kernel-common/steamos.config` and its Gaokun3 overrides. This is an
+**EL1** boot; the experimental EL2 path is intentionally not involved.
 
-## 1. Build the kernel
+## Build the kernel
 
-From this repository's root:
+On an ARM64 Linux host, or an x86_64 host with the ARM64 cross toolchain:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y git build-essential gcc-aarch64-linux-gnu \
+sudo apt-get install -y git make gcc gcc-aarch64-linux-gnu \
   bc bison flex libssl-dev libelf-dev dwarves rsync kmod \
   uuid-runtime util-linux dosfstools e2fsprogs
 
-# An ARM64 Linux host can compile natively; x86_64 cross-compiles with aarch64-linux-gnu-.
 JOBS=8 bash external-and-mods/kernel-gaokun3/build.sh
 ```
 
-The build pins the exact source commit (to prevent unnoticed upstream changes)
-and merges Zaviya's shared SteamOS config fragment with `gaokun3_defconfig,
-then validates EFI, OverlayFS, ftrace, Binder and ntsync. On success:
+It writes the outputs under `gaokun3-work/kernel-output/`:
 
 ```text
-gaokun3-work/kernel-output/
-  kernel-release
-  kernel-commit
-  boot/Image
-  dtbs/sc8280xp-huawei-gaokun3.dtb
-  config-<kernelrelease>
-  modules/<kernelrelease>/
+boot/Image
+dtbs/sc8280xp-huawei-gaokun3.dtb
+modules/<kernel-release>/
+config-<kernel-release>
+kernel-release
+kernel-commit
 ```
 
-**Note:** This build is for EL1. There is no EL2 / KVM requirement to boot
-Zaviya, and no experimental EL2 firmware is flashed.
+The builder checks the pinned source revision and core EFI/SteamOS options.
+A configuration check or compile failure is a real blocker: do not reuse
+modules from another kernel or silently switch to an unrelated SM8550 kernel.
 
-## 2. Get Zaviya userspace and Gaokun firmware
+## Prepare Zaviya rootfs and device assets
 
-You can reuse a *previously extracted* Zaviya ARM64 rootfs, or use a Zaviya
-microSD image. For a release compressed as `.img.zst, decompress it first:
+One option is an existing Zaviya microSD image (e.g. the official release for
+a supported chip), decompressed from `.img.zst` to a regular `.img` file:
 
 ```bash
-zstd -d zaviya-<chip>.img.zst -o zaviya-source.img
+zstd -d zaviya-source.img.zst -o zaviya-source.img
+
 git clone --depth=1 -b aosc-desktop \
   https://github.com/grayawa/gaokun-aosc-build.git ../gaokun-aosc-build
 ```
 
-The source image **must contain the Zaviya userland**, including KDE, Steam
-client and FEX/Proton; a Fedora/AOSC rootfs is not interchangeable here.
-A source image from another SoC may contain that device's services and Mesa
-stack. This port masks a few handheld-only services but does **not** yet
-fully de-device the Zaviya userspace.
+The input image must have Zaviya's expected three-partition layout, with
+rootfs in p2 and home in p3. Alternatively, use a previously extracted rootfs
+directory with `--rootfs-dir`. This first-stage builder **does not
+automatically download the Valve Steam Frame rootfs**.
 
-## 3. Create a new GPT/UEFI USB image
+### Create a test USB image
 
 ```bash
 sudo bash make-steamos-gaokun3.sh \
@@ -83,7 +74,7 @@ sudo bash make-steamos-gaokun3.sh \
   --output ./zaviya-gaokun3-uefi.img
 ```
 
-Or use an already prepared rootfs:
+With a pre-extracted rootfs:
 
 ```bash
 sudo bash make-steamos-gaokun3.sh \
@@ -93,70 +84,78 @@ sudo bash make-steamos-gaokun3.sh \
   --output ./zaviya-gaokun3-uefi.img
 ```
 
-The image builder requires root to mount source filesystems and create the
-image, but **only writes the specified regular output file**. It refuses to
-overwrite an existing output and refuses paths under `/dev. It does not
-modify the host's EFI NVRAM or internal partitions.
+The builder writes a **new regular image file only**. It refuses an
+existing output path and paths under `/dev`; it never automatically calls
+`dd` or writes firmware variables. You must choose the target USB drive
+separately after examining `lsblk`.
 
-If the source rootfs does not include `systemd-bootaa64.efi, pass a **trusted
-ARM64** systemd-boot binary with `--efi-loader /path/to/systemd-bootaa64.efi.
-Do not supply an x86-64 EFI binary.
+The default GPT layout has an ESP (FAT32, 1 GiB), ext4 root (16 GiB), and
+ext4 home (4 GiB). Increase sizes with `--root-mib` and `--home-mib`.
+No automatic expansion is currently implemented.
 
-Default partitions:
+If your source rootfs lacks a usable `systemd-bootaa64.efi`, supply an ARM64
+binary from a trusted package using `--efi-loader`. Do not use the
+build host's x86_64 `bootctl` EFI binary.
 
-| Partition | Format | Size | Purpose |
-| --- | --- | --- | --- |
-| p1 | FAT32 / ESP | 1 GiB | `EFI/BOOT/BOOTAA64.EFI, Image, DTB, loader entries |
-| p2 | ext4 | 16 GiB | Zaviya rootfs, kernel modules, Gaokun firmware |
-| p3 | ext4 + casefold | 4 GiB | `/home/steamos |
+There are two systemd-boot entries, both with the Gaokun3 DTB and
+`root=PARTUUID=...`:
 
-Sizes can be increased with `--root-mib and `--home-mib. They do not
-automatically expand after writing to a larger USB drive.
+- `Safe console` (default), using `systemd.unit=multi-user.target`
+- `Experimental desktop`, using `systemd.unit=graphical.target`
 
-The EFI menu provides:
+The first-stage design boots without an initramfs. It therefore requires
+`CONFIG_BLK_DEV_NVME=y`, `CONFIG_EXT4_FS=y` and a working ARM64 EFI stub
+built into the kernel.
 
-- **Safe console** (default) with `systemd.unit=multi-user.target
-- **Experimental desktop** with `systemd.unit=graphical.target
+## Graphics, Steam, and compatibility
 
-It boots the native ARM64 EFI-stub `Image, with
-`devicetree /gaokun3/gaokun3.dtb and `root=PARTUUID=... from the GPT. No
-initramfs is used for this initial port, so NVMe, ext4 and EFI support must be
-compiled into the kernel.
+**Adreno 690 is not the Steam Frame's Adreno 750.** The source Zaviya image
+may contain an A740/A750-targeted Mesa stack and device-specific services.
+The image builder retains those unless replacements are provided, so
+hardware-accelerated Game Mode must not be assumed.
 
-## 4. Test on hardware
+The optional `--mesa-stack` argument installs a custom ARM64 Turnip/Zink
+stack and any available FEX guest Mesa libraries from Zaviya's
+`scripts/build-mesa.sh` output. Even after this, Vulkan, Gamescope,
+Steam ARM64, FEX/Proton, and individual games need testing.
 
-Write the image **only to a spare USB device**. Verify the target with
-`lsblk before using any flashing utility. Leave the internal Windows/Linux
-NVMe partitions alone.
+VRChat remains a separate question: its compatibility and anti-cheat cannot
+be established merely by successfully booting Zaviya.
 
-1. In firmware settings, disable Secure Boot for this unsigned test build.
-2. Use the firmware boot selection menu to select the ARM64 USB EFI image.
-3. Select `Zaviya Gaokun3 (safe console) first.
-4. Collect `dmesg, `journalctl -b, `lsmod, `ls /dev/dri and `ls /dev/nvme*.
-5. If the console works, test hardware-accelerated KDE, then Vulkan, and only
-   then Gamescope / Steam.
+## First boot and logging
 
-Be aware that prebuilt Zaviya images may carry default credentials, SSH
-settings and passwordless sudo. **Do not expose the test image to untrusted
-networks until these are audited.**
+Disable Secure Boot for unsigned test files, or sign them with an enrolled
+key. Boot the external USB via the MateBook's firmware boot menu. Start with
+the safe console entry and collect:
 
-## Known unfinished work
+```bash
+uname -a
+cat /proc/cmdline
+findmnt /
+ls -la /dev/dri/
+ls /dev/nvme* 2>/dev/null
+dmesg | grep -Ei 'msm|a690|gmu|nvme|firmware|efi|drm' | tail -100
+journalctl -b --no-pager | tail -200
+```
 
-- **GPU:** Validate Adreno 690 on Mesa/Turnip. A target-specific Mesa build
-  may be supplied with `--mesa-stack /path/to/aarch64/DESTDIR. Validate Zink,
-  Vulkan and the x86_64/i386 FEX guest Mesa slices before gaming.
-- **Rootfs clean-up:** Zaviya's SM8550/SM8650-specific units, Game Mode
-  panel assumptions and device-control plugins require further gating.
-- **First-boot services:** Test systemd units and permissions in a real boot.
-- **Input and audio:** Validate Gaokun3 display orientation, touchscreen,
-  detachable keyboard, Bluetooth, ADSP, audio UCM and charging/suspend.
-- **Gamescope / FEX / Proton:** The device kernel alone cannot guarantee
-  Steam Game Mode or any particular Windows game works.
-- **Image build:** A full end-to-end image creation and physical UEFI boot
-  have **not yet been completed**.
+After a stable console boot, test Wi-Fi, EC/battery, audio UCM, keyboard,
+touchscreen and screen orientation. Then evaluate Turnip Vulkan and KDE;
+Gamescope and Steam are later validation stages.
 
-For reference, the Gaokun3 AOSC OS CI uses the same general
-systemd-boot/DTB approach, but Zaviya retains its own SteamOS userspace.
+Note that some prebuilt Zaviya builds enable SSH, use default credentials
+and grant passwordless sudo. Audit these settings before connecting the test
+image to any untrusted network.
 
-This fork's development work is intentionally kept apart from
-`grayawa/gaokun-aosc-build and Zaviya upstream.
+## Verification status
+
+| Check | State |
+| --- | --- |
+| Source integration | Committed |
+| Shell syntax and static CI | Configured |
+| Full 7.2.15 kernel compile | Not completed by this branch |
+| GPT/UEFI image creation | Implemented, not yet exercised end-to-end |
+| Physical USB boot | Not tested |
+| Adreno 690 Vulkan / Gamescope / VRChat | Not tested |
+
+All changes live on `gaokun3-uefi-port`; `main` and the AOSC build repo remain
+unchanged.
