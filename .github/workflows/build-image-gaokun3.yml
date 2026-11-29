@@ -1,0 +1,188 @@
+name: Build Gaokun3 UEFI img.zst (experimental)
+on:
+  workflow_dispatch:
+    inputs:
+      root_mib:
+        description: Root filesystem partition MiB
+        type: string
+        default: '16384'
+        required: true
+      home_mib:
+        description: Home partition MiB
+        type: string
+        default: '4096'
+        required: true
+      publish_release:
+        description: Publish unverified image as prerelease
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    env:
+      GAOKUN3_WORK: ${{ github.workspace }}/gaokun3-work
+      STEAMOS_WORK: ${{ github.workspace }}/work
+      STEAMOS_ROOTFS: ${{ github.workspace }}/work/steam-frame-rootfs
+      GAOKUN3_IMAGE: ${{ github.workspace }}/artifacts/zaviya-gaokun3-uefi-debug.img
+      STEAMOS_BUILD: '20261104.6131433'
+      STEAMOS_VERSION: '0.6.0'
+      ROOT_MIB: ${{ inputs.root_mib }}
+      HOME_MIB: ${{ inputs.home_mib }}
+      ZSTD_LEVEL: '19'
+      ZSTD_THREADS: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gaokun3 firmware and device assets
+        uses: actions/checkout@v4
+        with:
+          repository: grayawa/gaokun-aosc-build
+          ref: aosc-desktop
+          path: gaokun-aosc-input
+          sparse-checkout: |
+            firmware
+            tools
+
+      - name: Install ARM64 kernel and image tools
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y git gcc make bc bison flex \
+            libssl-dev libelf-dev dwarves kmod rsync curl cpio \
+            python3 python3-venv squashfs-tools zstd fdisk util-linux \
+            e2fsprogs dosfstools file
+          python3 -m venv "$RUNNER_TEMP/gaokun3-python"
+          "$RUNNER_TEMP/gaokun3-python/bin/pip" install requests zstandard
+          echo "$RUNNER_TEMP/gaokun3-python/bin" >> "$GITHUB_PATH"
+
+      - name: Validate sizes and prepare workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ROOT_MIB" =~ ^[1-9][0-9]*$ && "$HOME_MIB" =~ ^[1-9][0-9]*$ ]]
+          (( ROOT_MIB >= 4096 && HOME_MIB >= 1024 ))
+          mkdir -p "$STEAMOS_WORK" "$GITHUB_WORKSPACE/artifacts"
+          bash -n make-steamos-gaokun3.sh
+          bash -n scripts/package-gaokun3-image.sh
+          bash -n scripts/fetch-gaokun3-frame-rootfs.sh
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Compile pinned Gaokun3 kernel
+        env:
+          JOBS: '4'
+        run: |
+          set -euxo pipefail
+          bash external-and-mods/kernel-gaokun3/build.sh
+          test -s "$GAOKUN3_WORK/kernel-output/boot/Image"
+          test -s "$GAOKUN3_WORK/kernel-output/dtbs/sc8280xp-huawei-gaokun3.dtb"
+          rm -rf "$GAOKUN3_WORK/kernel-build" "$GAOKUN3_WORK/linux"
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Download pinned Steam Frame ARM64 rootfs
+        run: |
+          set -euxo pipefail
+          sudo -E env PATH="$PATH" bash scripts/fetch-gaokun3-frame-rootfs.sh
+          test -x "$STEAMOS_ROOTFS/usr/bin/bash"
+          # Large bundle and reconstructed source image no longer needed.
+          rm -rf "$STEAMOS_WORK/steamframe-$STEAMOS_BUILD"
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Find ARM64 EFI bootloader
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -s "$STEAMOS_ROOTFS/usr/lib/systemd/boot/efi/systemd-bootaa64.efi" ]]; then
+            echo "EFI_LOADER=" >> "$GITHUB_ENV"
+          else
+            sudo apt-get install -y systemd-boot-efi
+            efi="/usr/lib/systemd/boot/efi/systemd-bootaa64.efi"
+            [[ -s "$efi" ]] || exit 1
+            file "$efi"
+            echo "EFI_LOADER=$efi" >> "$GITHUB_ENV"
+          fi
+
+      - name: Create full GPT/UEFI disk and compress to img.zst
+        shell: bash
+        run: |
+          set -euxo pipefail
+          args=()
+          [[ -z "$EFI_LOADER" ]] || args+=(--efi-loader "$EFI_LOADER")
+          sudo -E env PATH="$PATH" bash make-steamos-gaokun3.sh \
+            --rootfs-dir "$STEAMOS_ROOTFS" \
+            --kernel-out "$GAOKUN3_WORK/kernel-output" \
+            --aosc-assets "$GITHUB_WORKSPACE/gaokun-aosc-input" \
+            --output "$GAOKUN3_IMAGE" \
+            --root-mib "$ROOT_MIB" --home-mib "$HOME_MIB" \
+            --compress --remove-raw "${args[@]}"
+          test -s "$GAOKUN3_IMAGE.zst"
+          (cd "$(dirname "$GAOKUN3_IMAGE")" && sha256sum -c SHA256SUMS)
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Generate release notes and split over 2 GiB assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          folder="$(dirname "$GAOKUN3_IMAGE")"
+          name="$(basename "$GAOKUN3_IMAGE.zst")"
+          if (( $(stat -c '%s' "$GAOKUN3_IMAGE.zst") >= 2147483648 )); then
+            split -b 1900M -d -a 3 "$GAOKUN3_IMAGE.zst" "$GAOKUN3_IMAGE.zst.part-"
+            glob="$name.part-*"
+            (cd "$folder" && sha256sum "$name".part-* > SHA256SUMS.parts)
+          else
+            glob="$name"
+            cp "$folder/SHA256SUMS" "$folder/SHA256SUMS.parts"
+          fi
+          echo "RELEASE_GLOB=$glob" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=gaokun3-uefi-$(date -u +%Y%m%d)-${GITHUB_SHA:0:8}" >> "$GITHUB_ENV"
+          cat > "$folder/release-body.md" <<'EOF'
+          ## Experimental Zaviya Gaokun3 USB Image
+
+          This is an **unverified** development image for Huawei MateBook E Go
+          Performance / SC8280XP. Pinned Gaokun3 kernel, Qualcomm UEFI,
+          GPT, FAT32 ESP, ext4 root/home, and official Steam Frame ARM64 rootfs.
+
+          No successful hardware boot, Adreno 690 Vulkan, Gamescope, FEX, Proton
+          or VRChat operation is claimed. Do not overwrite the internal NVMe.
+
+          The Actions artifact is one complete .img.zst. If release assets are
+          split, reassemble .img.zst.part-* in order, verify SHA256SUMS,
+          and decompress with zstd to get the raw flashable .img.
+          EOF
+
+      - name: Upload complete img.zst (no ZIP)
+        uses: actions/upload-artifact@v7
+        with:
+          name: gaokun3-uefi-img-zst
+          path: ${{ github.workspace }}/artifacts/zaviya-gaokun3-uefi-debug.img.zst
+          archive: false
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: gaokun3-uefi-metadata
+          path: |
+            ${{ github.workspace }}/artifacts/SHA256SUMS
+            ${{ github.workspace }}/artifacts/release-body.md
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Publish optional experimental release
+        if: inputs.publish_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Experimental Zaviya Gaokun3 UEFI
+          prerelease: true
+          body_path: ${{ github.workspace }}/artifacts/release-body.md
+          files: |
+            ${{ github.workspace }}/artifacts/${{ env.RELEASE_GLOB }}
+            ${{ github.workspace }}/artifacts/SHA256SUMS
+            ${{ github.workspace }}/artifacts/SHA256SUMS.parts
