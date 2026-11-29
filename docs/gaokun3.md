@@ -29,7 +29,7 @@ unrelated SM8550 kernel or device tree is substituted.
 
 From this repository's root:
 
-`bash
+```bash
 sudo apt-get update
 sudo apt-get install -y git build-essential gcc-aarch64-linux-gnu \
   bc bison flex libssl-dev libelf-dev dwarves rsync kmod \
@@ -37,13 +37,13 @@ sudo apt-get install -y git build-essential gcc-aarch64-linux-gnu \
 
 # An ARM64 Linux host can compile natively; x86_64 cross-compiles with aarch64-linux-gnu-.
 JOBS=8 bash external-and-mods/kernel-gaokun3/build.sh
-`
+```
 
 The build pins the exact source commit (to prevent unnoticed upstream changes)
 and merges Zaviya's shared SteamOS config fragment with `gaokun3_defconfig,
 then validates EFI, OverlayFS, ftrace, Binder and ntsync. On success:
 
-`text
+```text
 gaokun3-work/kernel-output/
   kernel-release
   kernel-commit
@@ -51,7 +51,7 @@ gaokun3-work/kernel-output/
   dtbs/sc8280xp-huawei-gaokun3.dtb
   config-<kernelrelease>
   modules/<kernelrelease>/
-`
+```
 
 **Note:** This build is for EL1. There is no EL2 / KVM requirement to boot
 Zaviya, and no experimental EL2 firmware is flashed.
@@ -61,11 +61,11 @@ Zaviya, and no experimental EL2 firmware is flashed.
 You can reuse a *previously extracted* Zaviya ARM64 rootfs, or use a Zaviya
 microSD image. For a release compressed as `.img.zst, decompress it first:
 
-`bash
+```bash
 zstd -d zaviya-<chip>.img.zst -o zaviya-source.img
 git clone --depth=1 -b aosc-desktop \
   https://github.com/grayawa/gaokun-aosc-build.git ../gaokun-aosc-build
-`
+```
 
 The source image **must contain the Zaviya userland**, including KDE, Steam
 client and FEX/Proton; a Fedora/AOSC rootfs is not interchangeable here.
@@ -75,23 +75,23 @@ fully de-device the Zaviya userspace.
 
 ## 3. Create a new GPT/UEFI USB image
 
-`bash
+```bash
 sudo bash make-steamos-gaokun3.sh \
   --source-image ./zaviya-source.img \
   --kernel-out ./gaokun3-work/kernel-output \
   --aosc-assets ../gaokun-aosc-build \
   --output ./zaviya-gaokun3-uefi.img
-`
+```
 
 Or use an already prepared rootfs:
 
-`bash
+```bash
 sudo bash make-steamos-gaokun3.sh \
   --rootfs-dir /work/rootfs \
   --kernel-out ./gaokun3-work/kernel-output \
   --aosc-assets ../gaokun-aosc-build \
   --output ./zaviya-gaokun3-uefi.img
-`
+```
 
 The image builder requires root to mount source filesystems and create the
 image, but **only writes the specified regular output file**. It refuses to
