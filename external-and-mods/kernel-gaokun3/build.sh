@@ -69,6 +69,7 @@ rm -f "$DEST/modules/$KREL/build" "$DEST/modules/$KREL/source"
 cp "$OBJ/arch/arm64/boot/Image" "$DEST/boot/Image"
 cp "$OBJ/arch/arm64/boot/dts/qcom/$DTB_NAME" "$DEST/dtbs/qcom/"
 cp "$OBJ/.config" "$DEST/config-$KREL"
+printf '%s\n' "$KREL" >"$DEST/kernel-release.txt"
 [[ -s "$DEST/boot/Image" && -s "$DEST/dtbs/qcom/$DTB_NAME" ]] || die 'kernel or DTB missing'
 if [[ -n "${GAOKUN_FIRMWARE_DIR:-}" ]]; then
     [[ -d "$GAOKUN_FIRMWARE_DIR/qcom/sc8280xp" ]] || die "GAOKUN_FIRMWARE_DIR lacks qcom/sc8280xp"
