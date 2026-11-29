@@ -15,6 +15,9 @@ BOOT_MIB="${BOOT_MIB:-1024}"
 ROOT_MIB="${ROOT_MIB:-16384}"
 HOME_MIB="${HOME_MIB:-4096}"
 DTB="sc8280xp-huawei-gaokun3.dtb"
+COMPRESS=1
+REMOVE_RAW=0
+ZSTD_LEVEL="${ZSTD_LEVEL:-19}"
 
 usage() {
   cat <<'USAGE'
@@ -28,6 +31,10 @@ Usage: sudo bash make-steamos-gaokun3.sh [options]
   --output PATH        Output regular .img file (never a device)
   --root-mib N         Root partition size (default 16384)
   --home-mib N         Home partition size (default 4096)
+  --compress           Generate IMAGE.img.zst (default)
+  --no-compress        Output only the raw .img
+  --remove-raw         Delete raw .img after successful compression
+Environment: ZSTD_LEVEL=19 (range 1..19), ZSTD_THREADS=0.
 Environment: BOOT_MIB=1024 GAOKUN3_KERNEL_OUT GAOKUN3_AOSC_ASSETS.
 This is an experimental text-mode-first bring-up image, not a validated release.
 USAGE
@@ -47,11 +54,21 @@ while (($#)); do
     --output) IMAGE="$2"; shift 2 ;;
     --root-mib) ROOT_MIB="$2"; shift 2 ;;
     --home-mib) HOME_MIB="$2"; shift 2 ;;
+    --compress) COMPRESS=1; shift ;;
+    --no-compress) COMPRESS=0; shift ;;
+    --remove-raw) REMOVE_RAW=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown argument: $1" ;;
   esac
 done
 [[ "$EUID" -eq 0 ]] || die "Run as root (mount, loop, mkfs require privileges)"
+[[ "$ZSTD_LEVEL" =~ ^([1-9]|1[0-9])$ ]] || die "ZSTD_LEVEL must be 1..19"
+[[ "$COMPRESS" == 1 || "$REMOVE_RAW" == 0 ]] ||
+  die "--remove-raw requires compression"
+if [[ "$COMPRESS" == 1 ]]; then
+  command -v zstd >/dev/null || die "Missing zstd (apt install zstd)"
+  command -v sha256sum >/dev/null || die "Missing sha256sum"
+fi
 [[ -n "$SOURCE_IMAGE" && -z "$ROOTFS_DIR" || -z "$SOURCE_IMAGE" && -n "$ROOTFS_DIR" ]] ||
   die "Provide exactly one of --source-image or --rootfs-dir"
 [[ "$BOOT_MIB" =~ ^[1-9][0-9]*$ && "$ROOT_MIB" =~ ^[1-9][0-9]*$ && "$HOME_MIB" =~ ^[1-9][0-9]*$ ]] ||
@@ -74,7 +91,12 @@ done
 
 IMAGE="$(readlink -m "$IMAGE")"
 [[ "$IMAGE" != /dev/* ]] || die "Output must be a regular image file, not a /dev node"
+[[ "$IMAGE" == *.img ]] || die "Output path must end in .img (compressed output will be .img.zst)"
 [[ ! -e "$IMAGE" ]] || die "Output exists, refusing overwrite: $IMAGE"
+if [[ "$COMPRESS" == 1 ]]; then
+  [[ ! -e "$IMAGE.zst" && ! -e "$IMAGE.zst.part" ]] ||
+    die "Compressed output exists, refusing overwrite: $IMAGE.zst"
+fi
 if [[ -n "$SOURCE_IMAGE" ]]; then
   SOURCE_IMAGE="$(readlink -f "$SOURCE_IMAGE")"
   [[ -f "$SOURCE_IMAGE" ]] || die "Source image not found"
@@ -278,6 +300,30 @@ rm -f "$DEST/etc/machine-id"
 printf 'uninitialized\n' >"$DEST/etc/machine-id"
 rm -f "$DEST/etc/ssh/ssh_host_"*"_key"*
 sync
-log "USB image ready: $IMAGE"
+# Image must be unmounted before zstd reads it. Do not compress a live ext4 fs.
+cleanup
+trap - EXIT
+log "Raw GPT/UEFI USB image ready: $IMAGE"
+if [[ "$COMPRESS" == 1 ]]; then
+  zst="$IMAGE.zst"
+  threads="${ZSTD_THREADS:-0}"
+  [[ "$threads" =~ ^[0-9]+$ ]] || die "ZSTD_THREADS must be a nonnegative integer"
+  log "Compressing complete raw disk image to $zst (zstd -$ZSTD_LEVEL)"
+  # Atomic output: a failed or interrupted compression never leaves a
+  # partial file with the final downloadable name.
+  trap 'rm -f "$zst.part"' EXIT
+  zstd -q "-$ZSTD_LEVEL" "-T$threads" -- "$IMAGE" -o "$zst.part"
+  zstd -q -t "$zst.part" || die "Compressed image verification failed"
+  mv -n "$zst.part" "$zst"
+  trap - EXIT
+  sums="$(dirname "$zst")/SHA256SUMS"
+  ( cd "$(dirname "$zst")" && sha256sum "$(basename "$zst")" >"$sums" )
+  log "Compressed flashable image: $zst"
+  log "Checksum: $sums"
+  if [[ "$REMOVE_RAW" == 1 ]]; then
+    rm -f -- "$IMAGE"
+    log "Removed uncompressed image after successful verification"
+  fi
+fi
 log "Default boots safe console; choose experimental desktop in the EFI menu"
 log "DO NOT flash this image onto the internal NVMe without backing it up"
