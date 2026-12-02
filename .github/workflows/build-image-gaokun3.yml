@@ -94,7 +94,7 @@ jobs:
           sudo -E env PATH="$PATH" bash scripts/fetch-gaokun3-frame-rootfs.sh
           test -x "$STEAMOS_ROOTFS/usr/bin/bash"
           # Large bundle and reconstructed source image no longer needed.
-          rm -rf "$STEAMOS_WORK/steamframe-$STEAMOS_BUILD"
+          sudo rm -rf -- "$STEAMOS_WORK/steamframe-$STEAMOS_BUILD"
           df -h "$GITHUB_WORKSPACE"
 
       - name: Find ARM64 EFI bootloader
