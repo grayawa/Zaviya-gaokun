@@ -4,6 +4,8 @@ on:
     branches: [gaokun3-uefi-port]
     paths:
       - '.github/workflows/build-image-gaokun3.yml'
+      - 'external-and-mods/kernel-gaokun3/**'
+      - 'make-steamos-gaokun3.sh'
   workflow_dispatch:
     inputs:
       root_mib:
