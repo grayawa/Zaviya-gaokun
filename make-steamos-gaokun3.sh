@@ -275,12 +275,12 @@ install -m0644 "$KERNEL_OUT/dtbs/$DTB" "$ESP/gaokun3/gaokun3.dtb"
 
 # No initramfs: the Gaokun3 defconfig builds NVMe, ext4 and EFI support in.
 # root=PARTUUID is understood by the kernel before userspace starts.
-base_cmdline="root=PARTUUID=$ROOT_PARTUUID rootfstype=ext4 rw rootwait mem_sleep_default=s2idle fbcon=rotate:1 usbhid.quirks=0x12d1:0x10b8:0x20000000"
+base_cmdline="root=PARTUUID=$ROOT_PARTUUID rootfstype=ext4 rw rootwait clk_ignore_unused pd_ignore_unused arm64.nopauth pcie_aspm.policy=powersupersave efi=noruntime plymouth.enable=0 mem_sleep_default=s2idle fbcon=rotate:1 usbhid.quirks=0x12d1:0x10b8:0x20000000"
 cat >"$ESP/loader/entries/gaokun3-console.conf" <<EOF
 title Zaviya Gaokun3 (safe console)
 linux /gaokun3/Image
 devicetree /gaokun3/gaokun3.dtb
-options $base_cmdline console=tty0 loglevel=5 systemd.unit=multi-user.target
+options $base_cmdline console=tty0 ignore_loglevel loglevel=8 systemd.unit=multi-user.target
 EOF
 cat >"$ESP/loader/entries/gaokun3-desktop.conf" <<EOF
 title Zaviya Gaokun3 (experimental desktop)
