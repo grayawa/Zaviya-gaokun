@@ -116,12 +116,15 @@ cleanup() {
   done
   [[ -n "$TARGET_LOOP" ]] && losetup -d "$TARGET_LOOP"
   [[ -n "$SOURCE_LOOP" ]] && losetup -d "$SOURCE_LOOP"
+  for m in "$TMP/dst/efi" "$TMP/dst/home" "$TMP/dst/root" "$TMP/src/home" "$TMP/src/root"; do
+    if mountpoint -q "$m"; then return 1; fi
+  done
   rm -rf "$TMP"
 }
 trap cleanup EXIT
 
 if [[ -n "$SOURCE_IMAGE" ]]; then
-  SOURCE_LOOP="$(losetup -Prf --show "$SOURCE_IMAGE")"
+  SOURCE_LOOP="$(losetup -rPrf --show "$SOURCE_IMAGE")"
   mkdir -p "$TMP/src/root" "$TMP/src/home"
   mount -o ro "${SOURCE_LOOP}p2" "$TMP/src/root"
   mount -o ro "${SOURCE_LOOP}p3" "$TMP/src/home"
@@ -170,10 +173,10 @@ DEST="$TMP/dst/root"
 ESP="$TMP/dst/efi"
 
 log "Copying Zaviya rootfs (without old handheld boot partitions)"
-rsync -aHAX --numeric-ids --exclude='/boot/*' --exclude='/home/*' \
+rsync -aHAX --numeric-ids --filter='-x btrfs.*' --exclude='/boot/*' --exclude='/home/*' \
   --exclude='/dev/*' --exclude='/proc/*' --exclude='/sys/*' --exclude='/run/*' \
   "$SOURCE_ROOT/" "$DEST/"
-[[ -d "$SOURCE_HOME" ]] && rsync -aHAX --numeric-ids "$SOURCE_HOME/" "$TMP/dst/home/"
+[[ -d "$SOURCE_HOME" ]] && rsync -aHAX --numeric-ids --filter='-x btrfs.*' "$SOURCE_HOME/" "$TMP/dst/home/"
 mkdir -p "$DEST/usr/lib/modules" "$DEST/usr/lib/firmware" "$DEST/etc"
 rsync -a "$KERNEL_OUT/modules/$KREL/" "$DEST/usr/lib/modules/$KREL/"
 install -Dm0644 "$KERNEL_OUT/config-$KREL" "$DEST/boot/config-$KREL"
@@ -207,7 +210,7 @@ done
 # Zaviya's handheld-only services must not rewrite the PC's partitions or
 # assume that an AYN/AYANEO controller exists.
 for unit in steamos-sm8550-expand-home.service sm8550-audio-setup.service \
-            konkrd.service sm8550-fixpad.service; do
+            konkrd.service sm8550-fixpad.service steamos-arm-update.service steamos-arm-update-cleanup.service; do
   find "$DEST/etc/systemd" "$DEST/usr/lib/systemd" -type l -name "$unit" \
     -delete 2>/dev/null || true
   ln -sfn /dev/null "$DEST/etc/systemd/system/$unit"
@@ -301,7 +304,8 @@ printf 'uninitialized\n' >"$DEST/etc/machine-id"
 rm -f "$DEST/etc/ssh/ssh_host_"*"_key"*
 sync
 # Image must be unmounted and loop device detached before zstd reads it.
-cleanup
+cleanup || die "Cleanup failed"
+set -e
 for m in "$TMP/dst/efi" "$TMP/dst/home" "$TMP/dst/root"; do
   mountpoint -q "$m" && die "Image filesystem still mounted: $m"
 done
