@@ -64,7 +64,7 @@ done < <(cat "$common" "$specific")
 make -C "$SOURCE" O="$BUILD" olddefconfig
 
 # No initramfs in the first UEFI image: NVMe and ext4 must be built-in.
-for option in EFI EFI_STUB OVERLAY_FS FTRACE KPROBES ANDROID_BINDER_IPC BLK_DEV_NVME EXT4_FS; do
+for option in EFI EFI_STUB OVERLAY_FS FTRACE KPROBES ANDROID_BINDER_IPC BLK_DEV_NVME EXT4_FS SCSI BLK_DEV_SD USB_STORAGE USB_UAS PHY_QCOM_USB_SNPS_FEMTO_V2 USB_XHCI_HCD USB_XHCI_PLATFORM USB_DWC3 USB_DWC3_QCOM; do
   grep -qx "CONFIG_$option=y" "$BUILD/.config" ||
     die "Missing CONFIG_$option=y after olddefconfig"
 done
