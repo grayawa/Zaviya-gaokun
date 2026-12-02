@@ -8,7 +8,7 @@ name=steamos-arm-port-sm8550-v1.4.7z
 curl -fL --retry 5 -o SHA256SUMS "$base/SHA256SUMS"
 for part in 001 002 003; do
   curl -fL --retry 5 -o "$name.$part" "$base/$name.$part"
-  grep -F "$name.$part" SHA256SUMS | sha256sum -c -
+  grep -F "$name.$part" SHA256SUMS | sha256sum -c - >&2
 done
 7z x -y "$name.001" >&2
 rm -f "$name".00{1,2,3}
