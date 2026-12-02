@@ -1,7 +1,7 @@
 name: Build Gaokun3 UEFI img.zst (experimental)
 on:
   push:
-    branches: [gaokun3-uefi-port]
+    branches: [gaokun3-zaviya-rootfs]
     paths:
       - '.github/workflows/build-image-gaokun3.yml'
       - 'external-and-mods/kernel-gaokun3/**'
@@ -11,7 +11,7 @@ on:
       root_mib:
         description: Root filesystem partition MiB
         type: string
-        default: '16384'
+        default: '24576'
         required: true
       home_mib:
         description: Home partition MiB
@@ -38,7 +38,7 @@ jobs:
       GAOKUN3_IMAGE: ${{ github.workspace }}/artifacts/zaviya-gaokun3-uefi-debug.img
       STEAMOS_BUILD: '20261104.6131433'
       STEAMOS_VERSION: '0.6.0'
-      ROOT_MIB: ${{ inputs.root_mib || '16384' }}
+      ROOT_MIB: ${{ inputs.root_mib || '24576' }}
       HOME_MIB: ${{ inputs.home_mib || '4096' }}
       ZSTD_LEVEL: '19'
       ZSTD_THREADS: '0'
@@ -62,7 +62,7 @@ jobs:
           sudo apt-get install -y git gcc make bc bison flex \
             libssl-dev libelf-dev dwarves kmod rsync curl cpio \
             python3 python3-venv squashfs-tools zstd fdisk util-linux \
-            e2fsprogs dosfstools file
+            e2fsprogs dosfstools file p7zip-full btrfs-progs
           python3 -m venv "$RUNNER_TEMP/gaokun3-python"
           "$RUNNER_TEMP/gaokun3-python/bin/pip" install requests zstandard
           echo "$RUNNER_TEMP/gaokun3-python/bin" >> "$GITHUB_PATH"
@@ -90,28 +90,14 @@ jobs:
           rm -rf "$GAOKUN3_WORK/kernel-build" "$GAOKUN3_WORK/linux"
           df -h "$GITHUB_WORKSPACE"
 
-      - name: Download pinned Steam Frame ARM64 rootfs
+      - name: Download verified Zaviya v1.4 source image
         run: |
           set -euxo pipefail
-          sudo -E env PATH="$PATH" bash scripts/fetch-gaokun3-frame-rootfs.sh
-          test -x "$STEAMOS_ROOTFS/usr/bin/bash"
-          # Large bundle and reconstructed source image no longer needed.
-          sudo rm -rf -- "$STEAMOS_WORK/steamframe-$STEAMOS_BUILD"
+          source_image="$(bash scripts/fetch-gaokun3-zaviya-image.sh "$STEAMOS_WORK/zaviya")"
+          echo "SOURCE_IMAGE=$source_image" >> "$GITHUB_ENV"
+          sudo apt-get install -y systemd-boot-efi
+          echo "EFI_LOADER=/usr/lib/systemd/boot/efi/systemd-bootaa64.efi" >> "$GITHUB_ENV"
           df -h "$GITHUB_WORKSPACE"
-
-      - name: Find ARM64 EFI bootloader
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -s "$STEAMOS_ROOTFS/usr/lib/systemd/boot/efi/systemd-bootaa64.efi" ]]; then
-            echo "EFI_LOADER=" >> "$GITHUB_ENV"
-          else
-            sudo apt-get install -y systemd-boot-efi
-            efi="/usr/lib/systemd/boot/efi/systemd-bootaa64.efi"
-            [[ -s "$efi" ]] || exit 1
-            file "$efi"
-            echo "EFI_LOADER=$efi" >> "$GITHUB_ENV"
-          fi
 
       - name: Create full GPT/UEFI disk and compress to img.zst
         shell: bash
@@ -120,7 +106,7 @@ jobs:
           args=()
           [[ -z "$EFI_LOADER" ]] || args+=(--efi-loader "$EFI_LOADER")
           sudo -E env PATH="$PATH" bash make-steamos-gaokun3.sh \
-            --rootfs-dir "$STEAMOS_ROOTFS" \
+            --source-image "$SOURCE_IMAGE" \
             --kernel-out "$GAOKUN3_WORK/kernel-output" \
             --aosc-assets "$GITHUB_WORKSPACE/gaokun-aosc-input" \
             --output "$GAOKUN3_IMAGE" \
@@ -136,7 +122,7 @@ jobs:
           set -euo pipefail
           folder="$(dirname "$GAOKUN3_IMAGE")"
           name="$(basename "$GAOKUN3_IMAGE.zst")"
-          if (( $(stat -c '%s' "$GAOKUN3_IMAGE.zst") >= 2147483648 )); then
+          if [[ "${{ inputs.publish_release }}" == true ]] && (( $(stat -c '%s' "$GAOKUN3_IMAGE.zst") >= 2147483648 )); then
             split -b 1900M -d -a 3 "$GAOKUN3_IMAGE.zst" "$GAOKUN3_IMAGE.zst.part-"
             glob="$name.part-*"
             (cd "$folder" && sha256sum "$name".part-* > SHA256SUMS.parts)
@@ -151,7 +137,7 @@ jobs:
 
           This is an **unverified** development image for Huawei MateBook E Go
           Performance / SC8280XP. Pinned Gaokun3 kernel, Qualcomm UEFI,
-          GPT, FAT32 ESP, ext4 root/home, and official Steam Frame ARM64 rootfs.
+          GPT, FAT32 ESP, ext4 root/home, and Zaviya v1.4 SM8550 rootfs.
 
           No successful hardware boot, Adreno 690 Vulkan, Gamescope, FEX, Proton
           or VRChat operation is claimed. Do not overwrite the internal NVMe.
