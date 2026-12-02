@@ -6,6 +6,7 @@ on:
       - '.github/workflows/build-image-gaokun3.yml'
       - 'external-and-mods/kernel-gaokun3/**'
       - 'make-steamos-gaokun3.sh'
+      - 'scripts/fetch-gaokun3-zaviya-image.sh'
   workflow_dispatch:
     inputs:
       root_mib:
@@ -94,7 +95,8 @@ jobs:
         run: |
           set -euxo pipefail
           source_image="$(bash scripts/fetch-gaokun3-zaviya-image.sh "$STEAMOS_WORK/zaviya")"
-          echo "SOURCE_IMAGE=$source_image" >> "$GITHUB_ENV"
+          [[ -f "$source_image" && "$source_image" == *.img ]]
+          printf 'SOURCE_IMAGE=%s\n' "$source_image" >> "$GITHUB_ENV"
           sudo apt-get install -y systemd-boot-efi
           echo "EFI_LOADER=/usr/lib/systemd/boot/efi/systemd-bootaa64.efi" >> "$GITHUB_ENV"
           df -h "$GITHUB_WORKSPACE"
